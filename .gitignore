@@ -1,0 +1,27 @@
+# Build output
+build/
+
+# Cursor IDE
+.cursor/
+.vscode/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+
+# MSVC
+*.obj
+*.pdb
+*.ilk
+*.lib
+*.exp
+
+# Binary
+*.exe
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,45 @@
+$ gpu-analyzer kernels/vec_add.ll
+
+============================================================
+  GPU Kernel Analyzer  |  LLVM IR Performance Diagnostics
+============================================================
+Input file : kernels/vec_add.ll
+
+Module ID   : vec_add
+Target      : nvptx64-nvidia-cuda
+Functions   : 1 kernel(s) + 3 declaration(s)
+
+╔══════════════════════════════════════════════════════╗
+║          WARP DIVERGENCE ANALYSIS                    ║
+╚══════════════════════════════════════════════════════╝
+Background: In GPU SIMT execution all 32 threads in a warp
+must execute the same instruction at each clock. A 'br i1'
+where threads disagree on the condition causes the warp to
+run both sides serially - reducing occupancy for that warp.
+
+[LOW   ]  vec_add
+           Basic blocks          : 3
+           Conditional branches  : 1
+           Loop back-edges       : 0
+           Diagnosis             :
+             Low branch complexity. Warp utilisation should remain high
+             for typical inputs.
+
+╔══════════════════════════════════════════════════════╗
+║          MEMORY ACCESS ANALYSIS                      ║
+╚══════════════════════════════════════════════════════╝
+Background: A warp of 32 threads should access a contiguous
+128-byte region per transaction (coalesced). A strided index
+like data[tid*stride] breaks coalescing and may reduce
+effective global memory bandwidth by up to 32x.
+
+[OK    ]  vec_add
+           Issue type           : COALESCED_OK
+           Count                : 2
+           Detail               :
+             No strided GEP patterns detected. Memory accesses look
+             coalescing-friendly (unit-stride index with no runtime
+             multiply).
+
+============================================================
+Analysis complete.

@@ -1,0 +1,47 @@
+$ gpu-analyzer kernels/strided_access.ll
+
+============================================================
+  GPU Kernel Analyzer  |  LLVM IR Performance Diagnostics
+============================================================
+Input file : kernels/strided_access.ll
+
+Module ID   : strided_access
+Target      : nvptx64-nvidia-cuda
+Functions   : 1 kernel(s) + 3 declaration(s)
+
+╔══════════════════════════════════════════════════════╗
+║          WARP DIVERGENCE ANALYSIS                    ║
+╚══════════════════════════════════════════════════════╝
+Background: In GPU SIMT execution all 32 threads in a warp
+must execute the same instruction at each clock. A 'br i1'
+where threads disagree on the condition causes the warp to
+run both sides serially - reducing occupancy for that warp.
+
+[LOW   ]  strided_read
+           Basic blocks          : 3
+           Conditional branches  : 1
+           Loop back-edges       : 0
+           Diagnosis             :
+             Low branch complexity. Warp utilisation should remain high
+             for typical inputs.
+
+╔══════════════════════════════════════════════════════╗
+║          MEMORY ACCESS ANALYSIS                      ║
+╚══════════════════════════════════════════════════════╝
+Background: A warp of 32 threads should access a contiguous
+128-byte region per transaction (coalesced). A strided index
+like data[tid*stride] breaks coalescing and may reduce
+effective global memory bandwidth by up to 32x.
+
+[WARN  ]  strided_read
+           Issue type           : NON_COALESCED_LOAD
+           Count                : 1
+           Detail               :
+             GEP index uses a runtime multiply (e.g. tid * stride).
+             Threads in a warp access addresses stride*4 bytes apart.
+             A coalesced warp transaction covers 128 contiguous bytes;
+             with stride>1 each thread needs a separate L2 fetch,
+             collapsing peak bandwidth by up to 32x.
+
+============================================================
+Analysis complete.

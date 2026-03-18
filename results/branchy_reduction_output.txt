@@ -1,0 +1,50 @@
+$ gpu-analyzer kernels/branchy_reduction.ll
+
+============================================================
+  GPU Kernel Analyzer  |  LLVM IR Performance Diagnostics
+============================================================
+Input file : kernels/branchy_reduction.ll
+
+Module ID   : branchy_reduction
+Target      : nvptx64-nvidia-cuda
+Functions   : 1 kernel(s) + 1 declaration(s)
+
+╔══════════════════════════════════════════════════════╗
+║          WARP DIVERGENCE ANALYSIS                    ║
+╚══════════════════════════════════════════════════════╝
+Background: In GPU SIMT execution all 32 threads in a warp
+must execute the same instruction at each clock. A 'br i1'
+where threads disagree on the condition causes the warp to
+run both sides serially - reducing occupancy for that warp.
+
+[HIGH  ]  naive_reduction
+           Basic blocks          : 9
+           Conditional branches  : 4
+           Loop back-edges       : 0
+           Diagnosis             :
+             High conditional branch density. In SIMT execution each
+             divergent 'br i1' forces the warp to serialise both paths,
+             halving effective throughput per divergent step. Loops with
+             per-thread trip counts make this worse because the back-edge
+             is taken a different number of times across threads.
+             Consider restructuring with warp-uniform predicates or
+             sorting work items by branch outcome before launching.
+
+╔══════════════════════════════════════════════════════╗
+║          MEMORY ACCESS ANALYSIS                      ║
+╚══════════════════════════════════════════════════════╝
+Background: A warp of 32 threads should access a contiguous
+128-byte region per transaction (coalesced). A strided index
+like data[tid*stride] breaks coalescing and may reduce
+effective global memory bandwidth by up to 32x.
+
+[OK    ]  naive_reduction
+           Issue type           : COALESCED_OK
+           Count                : 8
+           Detail               :
+             No strided GEP patterns detected. Memory accesses look
+             coalescing-friendly (unit-stride index with no runtime
+             multiply).
+
+============================================================
+Analysis complete.
