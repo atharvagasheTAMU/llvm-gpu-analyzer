@@ -1,0 +1,69 @@
+$ gpu-analyzer kernels/matmul.ll
+
+============================================================
+  GPU Kernel Analyzer  |  LLVM IR Performance Diagnostics
+============================================================
+Input file : kernels/matmul.ll
+
+Module ID   : matmul
+Target      : nvptx64-nvidia-cuda
+Functions   : 1 kernel(s) + 6 declaration(s)
+
+╔══════════════════════════════════════════════════════╗
+║          WARP DIVERGENCE ANALYSIS                    ║
+╚══════════════════════════════════════════════════════╝
+Background: In GPU SIMT execution all 32 threads in a warp
+must execute the same instruction at each clock. A 'br i1'
+where threads disagree on the condition causes the warp to
+run both sides serially - reducing occupancy for that warp.
+
+[MEDIUM]  naive_matmul
+           Basic blocks          : 6
+           Conditional branches  : 2
+           Loop back-edges       : 1
+           Diagnosis             :
+             Moderate branching. Some divergence is expected depending on
+             the data distribution at runtime. Profile with Nsight Compute
+             'branch efficiency' counter before optimising.
+
+╔══════════════════════════════════════════════════════╗
+║          MEMORY ACCESS ANALYSIS                      ║
+╚══════════════════════════════════════════════════════╝
+Background: A warp of 32 threads should access a contiguous
+128-byte region per transaction (coalesced). A strided index
+like data[tid*stride] breaks coalescing and may reduce
+effective global memory bandwidth by up to 32x.
+
+[WARN  ]  naive_matmul
+           Issue type           : NON_COALESCED_LOAD
+           Count                : 2
+           Detail               :
+             GEP index uses a runtime multiply (e.g. tid * stride).
+             Threads in a warp access addresses stride*4 bytes apart.
+             A coalesced warp transaction covers 128 contiguous bytes;
+             with stride>1 each thread needs a separate L2 fetch,
+             collapsing peak bandwidth by up to 32x.
+             Note: B[k*N+col] is a known conservative false-positive --
+             k is warp-uniform at runtime so B access IS coalesced.
+             Confirm with Nsight Compute 'l2_global_load_bytes' counter.
+
+[WARN  ]  naive_matmul
+           Issue type           : NON_COALESCED_STORE
+           Count                : 1
+           Detail               :
+             Store pointer uses a strided index. Non-coalesced writes
+             generate one partial memory transaction per thread instead
+             of one transaction per warp, saturating the memory bus.
+
+============================================================
+Analysis complete.
+
+────────────────────────────────────────────────────────────
+Interview note: The standard fix for naive matmul is
+shared-memory tiling. Load a TILE×TILE block of A and B into
+__shared__ memory with coalesced 128-byte transactions, then
+compute the partial dot product entirely from fast on-chip
+memory. This reuses each loaded value TILE times, reducing
+DRAM traffic by a factor of TILE and often achieving >80%
+of theoretical peak FP32 throughput on Ampere/Hopper GPUs.
+────────────────────────────────────────────────────────────

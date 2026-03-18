@@ -52,15 +52,17 @@ gpu-analyzer/
 │   ├── DivergenceAnalysis.cpp
 │   └── MemoryAccessAnalysis.cpp
 ├── kernels/
-│   ├── vec_add.cu / .ll         – coalesced, low divergence (baseline)
+│   ├── vec_add.cu / .ll           – coalesced, low divergence (baseline)
 │   ├── branchy_reduction.cu / .ll – HIGH divergence (naive reduction)
-│   └── strided_access.cu / .ll   – NON-COALESCED load (AoS pattern)
+│   ├── strided_access.cu / .ll    – NON-COALESCED load (AoS pattern)
+│   └── matmul.cu / .ll            – MEDIUM divergence + loop back-edge + NON-COALESCED A/C
 ├── docs/
 │   └── design.md           – analysis design, limitations, extensions
 └── results/
     ├── vec_add_output.txt
     ├── branchy_reduction_output.txt
-    └── strided_access_output.txt
+    ├── strided_access_output.txt
+    └── matmul_output.txt
 ```
 
 ---
@@ -148,6 +150,9 @@ gpu-analyzer <file.ll> [--divergence | --memory | --all]
 
 # Non-coalesced: strided load via runtime multiply in GEP index
 ./build/gpu-analyzer kernels/strided_access.ll
+
+# Naive matmul: loop back-edge + non-coalesced A access + heuristic flag on B
+./build/gpu-analyzer kernels/matmul.ll
 
 # Divergence only
 ./build/gpu-analyzer kernels/branchy_reduction.ll --divergence
@@ -237,6 +242,46 @@ the warp without branching.
 
 **Fix:** Transpose the data layout from AoS (Array-of-Structs) to SoA
 (Struct-of-Arrays) so consecutive threads read consecutive elements.
+
+### matmul.ll — Loop + non-coalesced A access
+
+```
+[MEDIUM]  naive_matmul
+           Basic blocks          : 6
+           Conditional branches  : 2
+           Loop back-edges       : 1
+           Diagnosis: Moderate branching. The k-loop contributes a
+           back-edge; branches are warp-uniform when N % blockDim == 0.
+
+[WARN  ]  naive_matmul
+           Issue type           : NON_COALESCED_LOAD
+           Count                : 2
+           Detail: GEP index uses a runtime multiply. A[row*N+k]: row
+           differs per thread (stride N). B[k*N+col]: conservative
+           false-positive — k is warp-uniform, col is stride-1 (coalesced
+           at runtime). Confirm with Nsight Compute.
+```
+
+**Why this kernel matters for interviews:**
+
+The naive matmul is the entry point for almost every GPU performance
+conversation. The standard fix — shared-memory tiling — reuses each loaded
+value TILE times, reducing DRAM traffic by a factor of TILE and achieving
+>80 % of theoretical FP32 throughput on Ampere/Hopper GPUs.
+
+**IR-level signal for the loop:**
+
+```llvm
+loop_header:
+  %k   = phi i32 [ 0, %loop_init ], [ %k_next, %loop_body ]
+  %acc = phi float [ 0.0, %loop_init ], [ %acc_new, %loop_body ]
+  %cmp_k = icmp slt i32 %k, %N
+  br i1 %cmp_k, label %loop_body, label %store_result
+
+loop_body:
+  ...
+  br label %loop_header    ; ← back-edge: loop_body → loop_header
+```
 
 ---
 
